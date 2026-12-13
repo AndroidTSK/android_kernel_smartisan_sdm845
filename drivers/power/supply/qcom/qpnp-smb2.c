@@ -2249,6 +2249,13 @@ static struct smb_irq_info smb2_irqs[] = {
 		.wake		= true,
 		.storm_data	= {true, 1000, 8},
 	},
+#ifdef CONFIG_VENDOR_SMARTISAN
+	[BATT_QIPMA_ON_IRQ] = {
+		.name		= "bat-qipma-on",
+		.handler	= smblib_handle_qipma_on,
+		.wake		= true,
+	},
+#endif
 };
 
 static int smb2_get_irq_index_byname(const char *irq_name)

@@ -135,6 +135,9 @@ enum smb_irq_index {
 	INPUT_CURRENT_LIMIT_IRQ,
 	TEMPERATURE_CHANGE_IRQ,
 	SWITCH_POWER_OK_IRQ,
+#ifdef CONFIG_VENDOR_SMARTISAN
+	BATT_QIPMA_ON_IRQ,
+#endif
 	SMB_IRQ_MAX,
 };
 
@@ -432,6 +435,7 @@ int smblib_vconn_regulator_is_enabled(struct regulator_dev *rdev);
 irqreturn_t smblib_handle_debug(int irq, void *data);
 #ifdef CONFIG_VENDOR_SMARTISAN
 irqreturn_t smblib_handle_aicl_fail(int irq, void *data);
+irqreturn_t smblib_handle_qipma_on(int irq, void *data);
 #endif
 irqreturn_t smblib_handle_otg_overcurrent(int irq, void *data);
 irqreturn_t smblib_handle_chg_state_change(int irq, void *data);

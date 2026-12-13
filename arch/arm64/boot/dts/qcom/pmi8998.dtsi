@@ -156,14 +156,24 @@
 					<0x2 0x12 0x2 IRQ_TYPE_EDGE_BOTH>,
 					<0x2 0x12 0x3 IRQ_TYPE_EDGE_BOTH>,
 					<0x2 0x12 0x4 IRQ_TYPE_EDGE_BOTH>,
+#ifdef CONFIG_VENDOR_SMARTISAN
+					<0x2 0x12 0x5 IRQ_TYPE_EDGE_BOTH>,
+					<0x2 0x12 0x6 IRQ_TYPE_LEVEL_HIGH>;
+#else
 					<0x2 0x12 0x5 IRQ_TYPE_EDGE_BOTH>;
+#endif
 
 				interrupt-names = "bat-temp",
 						  "bat-ocp",
 						  "bat-ov",
 						  "bat-low",
 						  "bat-therm-or-id-missing",
+#ifdef CONFIG_VENDOR_SMARTISAN
+						  "bat-terminal-missing",
+						  "bat-qipma-on";
+#else
 						  "bat-terminal-missing";
+#endif
 			};
 
 			qcom,usb-chgpth@1300 {

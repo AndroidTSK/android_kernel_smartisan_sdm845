@@ -3521,6 +3521,19 @@ irqreturn_t smblib_handle_batt_psy_changed(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+#ifdef CONFIG_VENDOR_SMARTISAN
+irqreturn_t smblib_handle_qipma_on(int irq, void *data)
+{
+	struct smb_irq_data *irq_data = data;
+	struct smb_charger *chg = irq_data->parent_data;
+	char *envp[] = { "wipower=detected", NULL };
+
+	smblib_dbg(chg, PR_INTERRUPT, "IRQ: %s\n", irq_data->name);
+	kobject_uevent_env(&chg->dev->kobj, KOBJ_CHANGE, envp);
+	return IRQ_HANDLED;
+}
+#endif
+
 irqreturn_t smblib_handle_usb_psy_changed(int irq, void *data)
 {
 	struct smb_irq_data *irq_data = data;
