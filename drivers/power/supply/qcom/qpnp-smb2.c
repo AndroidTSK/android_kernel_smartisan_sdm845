@@ -1707,6 +1707,17 @@ static int smb2_init_hw(struct smb2 *chip)
 		return rc;
 	}
 
+#ifdef CONFIG_VENDOR_SMARTISAN
+	/* Same for the wireless charger input */
+	rc = smblib_masked_write(chg, DCIN_AICL_OPTIONS_CFG_REG,
+			DCIN_AICL_START_AT_MAX_BIT
+				| DCIN_AICL_ADC_EN_BIT, 0);
+	if (rc < 0) {
+		dev_err(chg->dev, "Couldn't configure DCIN AICL rc=%d\n", rc);
+		return rc;
+	}
+#endif
+
 	/* Configure charge enable for software control; active high */
 	rc = smblib_masked_write(chg, CHGR_CFG2_REG,
 				 CHG_EN_POLARITY_BIT |
