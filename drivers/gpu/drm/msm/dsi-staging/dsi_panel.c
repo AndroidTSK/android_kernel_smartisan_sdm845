@@ -19,6 +19,9 @@
 #include <linux/of_gpio.h>
 #include <video/mipi_display.h>
 #include <linux/firmware.h>
+#ifdef CONFIG_VENDOR_SMARTISAN
+#include <linux/miscdevice.h>
+#endif
 
 #include "dsi_panel.h"
 #include "dsi_ctrl_hw.h"
@@ -783,6 +786,9 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 		goto error;
 	}
 
+#ifdef CONFIG_VENDOR_SMARTISAN
+	mutex_lock(&panel->transfer_mutex);
+#endif
 	for (i = 0; i < count; i++) {
 		if (state == DSI_CMD_SET_STATE_LP)
 			cmds->msg.flags |= MIPI_DSI_MSG_USE_LPM;
@@ -794,16 +800,95 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 		if (len < 0) {
 			rc = len;
 			pr_err("failed to set cmds(%d), rc=%d\n", type, rc);
-			goto error;
+			break;
 		}
 		if (cmds->post_wait_ms)
 			usleep_range(cmds->post_wait_ms*1000,
 					((cmds->post_wait_ms*1000)+10));
 		cmds++;
 	}
+#ifdef CONFIG_VENDOR_SMARTISAN
+	mutex_unlock(&panel->transfer_mutex);
+#endif
 error:
 	return rc;
 }
+
+#ifdef CONFIG_VENDOR_SMARTISAN
+#define COLOR_LEVEL_COUNT	20
+
+#define IE_LEVEL_EYE_CARE_ON		10
+#define IE_LEVEL_EYE_CARE_RESUME	12
+#define IE_LEVEL_COLOR_RESET		14
+#define IE_LEVEL_EYE_CARE_OFF		18
+#define IE_LEVEL_SRE_WEAK		92
+#define IE_LEVEL_SRE_MIDDLE		94
+#define IE_LEVEL_SRE_STRONG		96
+#define IE_LEVEL_SRE_OFF		178
+#define IE_LEVEL_COLOR_LEVEL_RESTORE	180
+
+static struct dsi_panel_cmd_set cool_cmd[COLOR_LEVEL_COUNT];
+static struct dsi_panel_cmd_set warm_cmd[COLOR_LEVEL_COUNT];
+static DEFINE_MUTEX(color_lock);
+static bool is_eye_care_mode;
+static bool is_color_mode;
+static bool color_mode_warm;
+static u32 color_mode_level;
+
+static int dsi_panel_tx_color_level(struct dsi_panel *panel, u32 level,
+				    bool warm)
+{
+	const struct mipi_dsi_host_ops *ops = panel->host->ops;
+	struct dsi_panel_cmd_set *set;
+	struct dsi_cmd_desc *cmds;
+	ssize_t len;
+	int rc = 0, i;
+
+	if (level >= COLOR_LEVEL_COUNT)
+		return -EINVAL;
+
+	set = warm ? &warm_cmd[level] : &cool_cmd[level];
+	cmds = set->cmds;
+
+	mutex_lock(&panel->transfer_mutex);
+	for (i = 0; i < set->count; i++, cmds++) {
+		if (set->state == DSI_CMD_SET_STATE_LP)
+			cmds->msg.flags |= MIPI_DSI_MSG_USE_LPM;
+
+		if (cmds->last_command)
+			cmds->msg.flags |= MIPI_DSI_MSG_LASTCOMMAND;
+
+		len = ops->transfer(panel->host, &cmds->msg);
+		if (len < 0) {
+			rc = len;
+			pr_err("failed to set color level %u, rc=%d\n",
+			       level, rc);
+			break;
+		}
+	}
+	mutex_unlock(&panel->transfer_mutex);
+
+	return rc;
+}
+
+static void dsi_panel_tx_color_cmd_set(struct dsi_panel *panel,
+				       enum dsi_cmd_set_type type)
+{
+	int rc;
+
+	rc = dsi_panel_tx_cmd_set(panel, type);
+	if (rc)
+		pr_err("[%s] failed to send color cmd set %d, rc=%d\n",
+		       panel->name, type, rc);
+}
+
+static void dsi_panel_set_color_level(struct dsi_panel *panel)
+{
+	dsi_panel_tx_color_cmd_set(panel, DSI_CMD_SET_COLOR_PREPARE);
+	dsi_panel_tx_color_level(panel, color_mode_level, color_mode_warm);
+	dsi_panel_tx_color_cmd_set(panel, DSI_CMD_SET_COLOR_UNPREPARE);
+}
+#endif
 
 static int dsi_panel_pinctrl_deinit(struct dsi_panel *panel)
 {
@@ -914,12 +999,54 @@ extern int syna_tcm_glove_switch(bool en);
 void dsi_panel_set_ie_level(u32 ie_level)
 {
 	pr_debug("%s:set diplay panel ie_level is %d\n", __func__, ie_level);
+	if (!set_panel)
+		return;
+
+	mutex_lock(&color_lock);
 	if (set_panel->panel_power_state == 0) {
 		pr_err("%s:in power off state.\n", __func__);
-		return;
+		goto exit;
 	}
 
 	switch (ie_level) {
+		case IE_LEVEL_EYE_CARE_ON:
+			is_eye_care_mode = true;
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_COLOR_TEMPERATURE);
+			break;
+		case IE_LEVEL_EYE_CARE_RESUME:
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_COLOR_RESUME);
+			break;
+		case IE_LEVEL_COLOR_RESET:
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_COLOR_RESET);
+			break;
+		case IE_LEVEL_EYE_CARE_OFF:
+			is_eye_care_mode = false;
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_COLOR_RESTORE);
+			break;
+		case IE_LEVEL_SRE_WEAK:
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_SRE_WEAK);
+			break;
+		case IE_LEVEL_SRE_MIDDLE:
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_SRE_MIDDLE);
+			break;
+		case IE_LEVEL_SRE_STRONG:
+			dsi_panel_tx_color_cmd_set(set_panel,
+					DSI_CMD_SET_SRE_STRONG);
+			break;
+		case IE_LEVEL_SRE_OFF:
+			dsi_panel_tx_color_cmd_set(set_panel, is_eye_care_mode ?
+					DSI_CMD_SET_SRE_EXIT_PAPERMODE :
+					DSI_CMD_SET_SRE_EXIT_NORMAL);
+			break;
+		case IE_LEVEL_COLOR_LEVEL_RESTORE:
+			dsi_panel_set_color_level(set_panel);
+			break;
 		case 260:
 			syna_tcm_glove_switch(0);
 			break;
@@ -930,7 +1057,17 @@ void dsi_panel_set_ie_level(u32 ie_level)
 			break;
 	}
 
-	return;
+exit:
+	mutex_unlock(&color_lock);
+}
+
+/* Reapply the color state after the panel was powered on again */
+void dsi_panel_restore_color_mode(void)
+{
+	if (is_color_mode)
+		dsi_panel_set_ie_level(IE_LEVEL_COLOR_LEVEL_RESTORE);
+	if (is_eye_care_mode)
+		dsi_panel_set_ie_level(IE_LEVEL_EYE_CARE_RESUME);
 }
 #endif
 
@@ -1798,6 +1935,19 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"ROI not parsed from DTSI, generated dynamically",
 	"qcom,mdss-dsi-timing-switch-command",
 	"qcom,mdss-dsi-post-mode-switch-on-command",
+#ifdef CONFIG_VENDOR_SMARTISAN
+	"qcom,mdss-dsi-panel-color-temperature-command",
+	"qcom,mdss-dsi-panel-color-temperature-command-resume",
+	"qcom,mdss-dsi-panel-color-temperature-command-reset",
+	"qcom,mdss-dsi-panel-color-temperature-command-restore",
+	"qcom,mdss-dsi-panel-sre-weak-level",
+	"qcom,mdss-dsi-panel-sre-middle-level",
+	"qcom,mdss-dsi-panel-sre-strong-level",
+	"qcom,mdss-dsi-panel-sre-exit-papermode",
+	"qcom,mdss-dsi-panel-sre-exit-normal",
+	"qcom,mdss-dsi-panel-color-prepare",
+	"qcom,mdss-dsi-panel-color-unprepare",
+#endif
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1822,6 +1972,19 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"ROI not parsed from DTSI, generated dynamically",
 	"qcom,mdss-dsi-timing-switch-command-state",
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
+#ifdef CONFIG_VENDOR_SMARTISAN
+	"qcom,mdss-dsi-panel-color-temperature-command-state",
+	"qcom,mdss-dsi-panel-color-temperature-command-resume-state",
+	"qcom,mdss-dsi-panel-color-temperature-command-reset-state",
+	"qcom,mdss-dsi-panel-color-temperature-command-restore-state",
+	"qcom,mdss-dsi-panel-sre-weak-level-state",
+	"qcom,mdss-dsi-panel-sre-middle-level-state",
+	"qcom,mdss-dsi-panel-sre-strong-level-state",
+	"qcom,mdss-dsi-panel-sre-exit-papermode-state",
+	"qcom,mdss-dsi-panel-sre-exit-normal-state",
+	"qcom,mdss-dsi-panel-color-prepare-state",
+	"qcom,mdss-dsi-panel-color-unprepare-state",
+#endif
 };
 
 static int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -3456,6 +3619,135 @@ static struct attribute *mdss_fb_attrs[] = {
 static struct attribute_group mdss_fb_attr_group = {
 	.attrs = mdss_fb_attrs,
 };
+
+#define COLOR_PANEL_IOC_MAGIC		'j'
+#define COLOR_PANEL_SET_WARM		_IOWR(COLOR_PANEL_IOC_MAGIC, 0x41, int)
+#define COLOR_PANEL_SET_COOL		_IOWR(COLOR_PANEL_IOC_MAGIC, 0x42, int)
+#define COLOR_PANEL_RESET		_IOWR(COLOR_PANEL_IOC_MAGIC, 0x43, int)
+#define COLOR_PANEL_SET_IE_LEVEL	_IOWR(COLOR_PANEL_IOC_MAGIC, 0x44, int)
+
+/* The ioctl argument is passed by value */
+static long color_panel_ioctl(struct file *file, unsigned int cmd,
+			      unsigned long arg)
+{
+	long rc = 0;
+
+	if (!set_panel)
+		return -ENODEV;
+
+	if (cmd == COLOR_PANEL_SET_IE_LEVEL && set_panel->panel_power_state) {
+		dsi_panel_set_ie_level(arg);
+		return 0;
+	}
+
+	mutex_lock(&color_lock);
+	if (set_panel->panel_power_state == 0) {
+		/* Eye care is applied on the next panel enable */
+		if (cmd == COLOR_PANEL_SET_IE_LEVEL) {
+			if (arg == IE_LEVEL_EYE_CARE_ON)
+				is_eye_care_mode = true;
+			else if (arg == IE_LEVEL_EYE_CARE_OFF)
+				is_eye_care_mode = false;
+		}
+		pr_err("%s:in power off state.\n", __func__);
+		rc = -EAGAIN;
+		goto exit;
+	}
+
+	switch (cmd) {
+	case COLOR_PANEL_SET_WARM:
+	case COLOR_PANEL_SET_COOL:
+		if (arg >= COLOR_LEVEL_COUNT) {
+			rc = -EINVAL;
+			break;
+		}
+		is_color_mode = true;
+		color_mode_warm = cmd == COLOR_PANEL_SET_WARM;
+		color_mode_level = arg;
+		dsi_panel_set_color_level(set_panel);
+		break;
+	case COLOR_PANEL_RESET:
+		is_color_mode = false;
+		dsi_panel_tx_color_cmd_set(set_panel, DSI_CMD_SET_COLOR_RESET);
+		break;
+	default:
+		rc = -ENOTTY;
+		break;
+	}
+
+exit:
+	mutex_unlock(&color_lock);
+	return rc;
+}
+
+static const struct file_operations color_panel_fops = {
+	.owner = THIS_MODULE,
+	.unlocked_ioctl = color_panel_ioctl,
+	.compat_ioctl = color_panel_ioctl,
+};
+
+static struct miscdevice color_panel_dev = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "color_panel",
+	.fops = &color_panel_fops,
+};
+
+static int dsi_panel_init_color_cmd(struct dsi_panel_cmd_set *set,
+				    const u8 *data, u32 length)
+{
+	int rc;
+
+	rc = dsi_panel_alloc_cmd_packets(set, 1);
+	if (rc)
+		return rc;
+
+	rc = dsi_panel_create_cmd_packets((const char *)data, length, 1,
+					  set->cmds);
+	if (rc) {
+		kfree(set->cmds);
+		set->cmds = NULL;
+		set->count = 0;
+		return rc;
+	}
+
+	set->state = DSI_CMD_SET_STATE_HS;
+	return 0;
+}
+
+/*
+ * Color levels are written to the 0xc9 color matrix register. Level 0 is
+ * the strongest cool or warm tint, the following levels move toward the
+ * neutral white point.
+ */
+static void dsi_panel_init_color_cmds(void)
+{
+	u8 cool[] = {
+		0x29, 0x01, 0x00, 0x00, 0x00, 0x00, 0x19,
+		0xc9, 0x00, 0xff, 0x01, 0x03, 0xdb, 0x00, 0x00, 0xfe, 0x01,
+		0x01, 0xd9, 0x00, 0x00, 0x01, 0xff, 0xfe, 0xff, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0xff, 0x00,
+	};
+	u8 warm[] = {
+		0x29, 0x01, 0x00, 0x00, 0x00, 0x00, 0x19,
+		0xc9, 0x00, 0xff, 0x01, 0x03, 0xff, 0x00, 0x00, 0xfe, 0x01,
+		0x01, 0x9c, 0x00, 0x00, 0x01, 0xff, 0xfe, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0xff, 0x00,
+	};
+	int i;
+
+	for (i = 0; i < COLOR_LEVEL_COUNT; i++) {
+		if (dsi_panel_init_color_cmd(&cool_cmd[i], cool, sizeof(cool)))
+			pr_err("%s:failed to set cool cmd\n", __func__);
+		if (dsi_panel_init_color_cmd(&warm_cmd[i], warm, sizeof(warm)))
+			pr_err("%s:failed to set warm cmd\n", __func__);
+
+		cool[12] += i < 4 ? 1 : 2;
+		cool[18] += i % 10 == 0 ? 1 : 0;
+		cool[24] -= i < 6 ? 2 : 3;
+		warm[18] += i < 18 ? 3 : 4;
+		warm[24] += 10;
+	}
+}
 #endif
 
 int dsi_panel_drv_init(struct dsi_panel *panel,
@@ -3525,6 +3817,14 @@ int dsi_panel_drv_init(struct dsi_panel *panel,
 	rc = sysfs_create_group(&(panel->parent->kobj), &mdss_fb_attr_group);
 	if (rc)
 		pr_err("sysfs group creation failed, rc=%d\n", rc);
+
+	dsi_panel_init_color_cmds();
+	rc = misc_register(&color_panel_dev);
+	if (rc) {
+		pr_err("[%s] failed to register misc device, rc=%d\n",
+		       panel->name, rc);
+		rc = 0;
+	}
 #endif
 
 	goto exit;

@@ -244,6 +244,17 @@ enum dsi_dfps_type {
  * @DSI_CMD_SET_ROI:			   Panel ROI update
  * @DSI_CMD_SET_TIMING_SWITCH:             Timing switch
  * @DSI_CMD_SET_POST_TIMING_SWITCH:        Post timing switch
+ * @DSI_CMD_SET_COLOR_TEMPERATURE:         Ramp to eye care color
+ * @DSI_CMD_SET_COLOR_RESUME:              Eye care color after resume
+ * @DSI_CMD_SET_COLOR_RESET:               Default color
+ * @DSI_CMD_SET_COLOR_RESTORE:             Ramp back from eye care color
+ * @DSI_CMD_SET_SRE_WEAK:                  Sunlight readability, weak
+ * @DSI_CMD_SET_SRE_MIDDLE:                Sunlight readability, middle
+ * @DSI_CMD_SET_SRE_STRONG:                Sunlight readability, strong
+ * @DSI_CMD_SET_SRE_EXIT_PAPERMODE:        Leave SRE, eye care active
+ * @DSI_CMD_SET_SRE_EXIT_NORMAL:           Leave SRE
+ * @DSI_CMD_SET_COLOR_PREPARE:             Before color level update
+ * @DSI_CMD_SET_COLOR_UNPREPARE:           After color level update
  * @DSI_CMD_SET_MAX
  */
 enum dsi_cmd_set_type {
@@ -268,6 +279,19 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_ROI,
 	DSI_CMD_SET_TIMING_SWITCH,
 	DSI_CMD_SET_POST_TIMING_SWITCH,
+#ifdef CONFIG_VENDOR_SMARTISAN
+	DSI_CMD_SET_COLOR_TEMPERATURE,
+	DSI_CMD_SET_COLOR_RESUME,
+	DSI_CMD_SET_COLOR_RESET,
+	DSI_CMD_SET_COLOR_RESTORE,
+	DSI_CMD_SET_SRE_WEAK,
+	DSI_CMD_SET_SRE_MIDDLE,
+	DSI_CMD_SET_SRE_STRONG,
+	DSI_CMD_SET_SRE_EXIT_PAPERMODE,
+	DSI_CMD_SET_SRE_EXIT_NORMAL,
+	DSI_CMD_SET_COLOR_PREPARE,
+	DSI_CMD_SET_COLOR_UNPREPARE,
+#endif
 	DSI_CMD_SET_MAX
 };
 

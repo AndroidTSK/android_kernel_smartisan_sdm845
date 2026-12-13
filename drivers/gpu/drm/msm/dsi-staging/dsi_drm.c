@@ -188,6 +188,11 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 	SDE_ATRACE_END("dsi_display_enable");
 	SDE_ATRACE_END("dsi_bridge_pre_enable");
 
+#ifdef CONFIG_VENDOR_SMARTISAN
+	if (!rc)
+		dsi_panel_restore_color_mode();
+#endif
+
 	rc = dsi_display_splash_res_cleanup(c_bridge->display);
 	if (rc)
 		pr_err("Continuous splash pipeline cleanup failed, rc=%d\n",

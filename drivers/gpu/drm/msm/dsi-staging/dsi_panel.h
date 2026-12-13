@@ -258,6 +258,10 @@ int dsi_panel_drv_init(struct dsi_panel *panel, struct mipi_dsi_host *host);
 
 int dsi_panel_drv_deinit(struct dsi_panel *panel);
 
+#ifdef CONFIG_VENDOR_SMARTISAN
+void dsi_panel_restore_color_mode(void);
+#endif
+
 int dsi_panel_get_mode_count(struct dsi_panel *panel,
 		struct device_node *of_node);
 
