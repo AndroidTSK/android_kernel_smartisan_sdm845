@@ -360,7 +360,8 @@ static bool max98927_get_calib_status (int ch) {
 
 static bool max98927_can_use_dsm(struct max98927_priv *max98927)
 {
-	if (!max98927 || max98927->rcv_mix_mode || max98927->factory_test) {
+	if (!max98927 || max98927->rcv_mix_mode || max98927->factory_test ||
+	    max98927->used_as_rcv) {
 		dev_dbg(max98927->dev, "%s: can not use dsm\n", __func__);
 		return false;
 	} else {
@@ -1918,6 +1919,26 @@ static int max98927_receiver_mix_mode_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static int max98927_used_as_rcv_get(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(kcontrol);
+	struct max98927_priv *max98927 = snd_soc_codec_get_drvdata(codec);
+
+	ucontrol->value.integer.value[0] = max98927->used_as_rcv;
+	return 0;
+}
+
+static int max98927_used_as_rcv_set(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(kcontrol);
+	struct max98927_priv *max98927 = snd_soc_codec_get_drvdata(codec);
+
+	max98927->used_as_rcv = !!ucontrol->value.integer.value[0];
+	return 0;
+}
+
 static int max98927_factory_test_set(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
@@ -2083,6 +2104,9 @@ static const struct snd_kcontrol_new max98927_snd_controls[] = {
 		max98927_receiver_mix_mode_get, max98927_receiver_mix_mode_put),
 	SOC_ENUM_EXT("Factory Test", max98927_enum[5],
 		max98927_factory_test_get, max98927_factory_test_set),
+	/* Speaker amp drives the receiver, keep DSM off */
+	SOC_ENUM_EXT("USED AS RCV", max98927_enum[5],
+		max98927_used_as_rcv_get, max98927_used_as_rcv_set),
 };
 
 static const struct snd_soc_dapm_route max98927_audio_map[] = {

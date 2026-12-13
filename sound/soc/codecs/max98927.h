@@ -1232,6 +1232,7 @@ struct max98927_priv {
 	struct regulator *i2c_pull;
 	bool rcv_mix_mode;
 	bool factory_test;
+	bool used_as_rcv;
 };
 
 #define MAX98927_GLOBAL_SHIFT 0
