@@ -97,7 +97,7 @@
 
 &wcd_usbc_analog_en1_gpio {
 	pinctrl-names = "aud_active", "aud_sleep";
-	pinctrl-0 = <&usb_switch_asel_idle>;
+	pinctrl-0 = <&usb_switch_asel_active>;
 	pinctrl-1 = <&usb_switch_asel_idle>;
 };
 
